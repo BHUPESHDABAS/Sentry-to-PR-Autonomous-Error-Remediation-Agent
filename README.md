@@ -44,10 +44,12 @@ backend/
       core/        config (.env aware), database
       models/      project_repo_map, runs, issue_runs, attempts
       clients/     sentry_client (real Sentry or mock)
-      repos/       git wrapper, workspace (clone/reset), local bare remotes, code_context (AST)
+      repos/       git wrapper, workspace (clone/reset), local bare remotes, code_context (AST), patches
+      sandbox/     Docker runner, per-repo images, junit parsing, baseline + verification
       services/    repo_map, issue_context
       cli.py       init-db · seed-repo-map · inspect
     config/repo_map.json
+    scripts/check_sandbox.py
     tests/
 frontend/          React + Vite + TS
   src/api/         typed API client
@@ -76,6 +78,7 @@ make frontend         # UI on :5173 (hot reload)
 make seed             # trigger all seeded bugs, post real tracebacks
 make repo-map         # seed project_repo_map (local bare git remotes from target_repos/)
 make inspect ISSUE=13 # repo + stack frames + code context for an issue
+make sandbox-check    # known-good vs known-bad patches in the Docker sandbox
 make test             # backend tests + target-repo suites
 ```
 
@@ -129,7 +132,7 @@ checks that each fix stops the exception and keeps the repo's existing suite gre
 |---|---|---|---|
 | 1 | Mock Sentry API + Postgres + seeder + 3 target repos (15 bugs) + UI | `curl` issues endpoint shows real traces for all 15 | ✅ |
 | 2 | Sentry client, project→repo map, repo clone, stack-frame code context | Given an issue, prints repo + stack frames | ✅ buggy function is the first context chunk for 15/15 |
-| 3 | Docker sandbox runner | Known-good patch passes, known-bad fails | |
+| 3 | Docker sandbox runner | Known-good patch passes, known-bad fails | ✅ 15/15 (75 sandbox runs) |
 | 4 | Nodes: locate, write_test, confirm_test_fails | Valid failing test for ≥ 80% of bugs | |
 | 5 | Nodes: fix, verify + LangGraph wiring + retry edge | End-to-end on one bug locally | |
 | 6 | Postgres checkpointer | Kill mid-run, resume from checkpoint | |
@@ -137,6 +140,30 @@ checks that each fix stops the exception and keeps the repo's existing suite gre
 | 8 | Triage + scheduler + cost cap | Daily run handles 5 issues unattended | |
 | 9 | Agent dashboard + Langfuse tracing | Demo-able in 2 minutes | |
 | 10 | Evaluation run | Results table filled with measured numbers | |
+
+## Sandbox
+
+Every test run happens in a throwaway container (`agent/sandbox/runner.py`):
+
+- **Image per repo**: Python 3.11 plus the repo's `requirements.txt`, tagged by a
+  hash of its dependencies. Building is the only step with network access.
+- **Host never modified**: the checkout is mounted read-only at `/src` and copied
+  into a tmpfs. The patch (`git apply`) and the new test file are applied to that copy.
+- **Limits**: `--network none`, 1 CPU, 1 GB RAM (no swap), 256 PIDs, read-only
+  root filesystem, all capabilities dropped, `no-new-privileges`, uid 1000, and a
+  5-minute timeout after which the container is killed.
+- **Outputs**: exit code, parsed junit XML (failing test IDs), and stdout/stderr,
+  truncated and with secrets redacted.
+
+Verification (`agent/sandbox/verification.py`) runs two commands: the new test
+alone, which must pass, and the full suite plus the new test, which must add no
+failures compared with the baseline. The baseline is recorded once per commit.
+Tests that already fail on the default branch are tolerated but flagged
+(`baseline_red`).
+
+`make sandbox-check` checks every seeded bug: the reproducing test fails on the
+unpatched code, the known-good patch passes both checks, and a known-bad (no-op)
+patch is rejected. Result: 15/15.
 
 ## Code context (no RAG)
 

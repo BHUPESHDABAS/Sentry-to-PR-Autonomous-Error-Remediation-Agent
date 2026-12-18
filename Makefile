@@ -1,7 +1,7 @@
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: venv install up down db backend frontend seed test test-backend test-agent test-targets repo-map inspect
+.PHONY: venv install up down db backend frontend seed test test-backend test-agent test-targets repo-map inspect sandbox-check
 
 venv:
 	python3.11 -m venv .venv
@@ -45,3 +45,6 @@ repo-map:      ## seed project_repo_map (local bare remotes built from target_re
 
 inspect:       ## make inspect ISSUE=13 -> repo + stack frames + code context
 	cd backend/agent && ../../$(PY) -m agent.cli inspect $(ISSUE)
+
+sandbox-check: ## phase 3 exit check: known-good vs known-bad patches for all 15 bugs (needs Docker)
+	cd backend/agent && ../../$(PY) -m scripts.check_sandbox
