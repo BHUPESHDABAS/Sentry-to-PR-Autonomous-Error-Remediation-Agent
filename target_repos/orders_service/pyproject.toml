@@ -1,0 +1,8 @@
+[project]
+name = "orders-service"
+version = "1.4.2"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

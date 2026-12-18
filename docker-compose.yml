@@ -1,0 +1,49 @@
+name: sentry-to-pr
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sentry
+      POSTGRES_PASSWORD: sentry
+      POSTGRES_DB: postgres
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentry"]
+      interval: 3s
+      retries: 20
+
+  mock-sentry:
+    build: ./backend/mock_sentry
+    environment:
+      MOCK_SENTRY_DATABASE_URL: postgresql://sentry:sentry@postgres:5432/mock_sentry
+      SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:-}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      PROJECT_ROOT: /workspace
+    volumes:
+      # The "fire seeded bug" endpoint runs the real buggy code.
+      - ./target_repos:/workspace/target_repos:ro
+      - ./eval:/workspace/eval:ro
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      retries: 20
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_SENTRY_API_URL: ${VITE_SENTRY_API_URL:-http://localhost:8000}
+        VITE_SENTRY_ORG: ${VITE_SENTRY_ORG:-acme}
+    ports: ["5173:80"]
+    depends_on: [mock-sentry]
+
+volumes:
+  pgdata:
