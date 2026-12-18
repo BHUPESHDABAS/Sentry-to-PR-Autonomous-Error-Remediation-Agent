@@ -1,13 +1,13 @@
 PY := .venv/bin/python
 PIP := .venv/bin/pip
 
-.PHONY: venv install up down db backend frontend seed test test-backend test-targets
+.PHONY: venv install up down db backend frontend seed test test-backend test-agent test-targets repo-map inspect
 
 venv:
 	python3.11 -m venv .venv
 
 install: venv
-	$(PIP) install -r backend/mock_sentry/requirements-dev.txt
+	$(PIP) install -r backend/mock_sentry/requirements-dev.txt -r backend/agent/requirements-dev.txt
 	cd frontend && npm install
 
 up:            ## postgres + mock-sentry + frontend in Docker
@@ -29,10 +29,19 @@ frontend:      ## mock Sentry UI on :5173
 seed:          ## trigger all seeded bugs and post real tracebacks
 	cd backend/mock_sentry && ../../$(PY) -m scripts.seed_errors --reset
 
-test: test-backend test-targets
+test: test-backend test-agent test-targets
 
 test-backend:
 	cd backend/mock_sentry && ../../$(PY) -m pytest -q
 
+test-agent:
+	cd backend/agent && ../../$(PY) -m pytest -q
+
 test-targets:  ## target repo suites must pass on the buggy code
 	for d in target_repos/*/; do (cd $$d && ../../$(PY) -m pytest -q -p no:cacheprovider) || exit 1; done
+
+repo-map:      ## seed project_repo_map (local bare remotes built from target_repos/)
+	cd backend/agent && ../../$(PY) -m agent.cli seed-repo-map --local
+
+inspect:       ## make inspect ISSUE=13 -> repo + stack frames + code context
+	cd backend/agent && ../../$(PY) -m agent.cli inspect $(ISSUE)

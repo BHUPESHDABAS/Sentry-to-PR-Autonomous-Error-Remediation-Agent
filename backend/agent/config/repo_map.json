@@ -1,0 +1,14 @@
+{
+  "_comment": "project_repo_map seed. github_repo is used for clone + PRs; with --local, clone_url points at a local bare repo built from source_dir instead.",
+  "projects": [
+    {"project": "orders-service",  "github_repo": "BHUPESHDABAS/sentry-to-pr-orders-service",
+     "default_branch": "main", "language": "python", "test_command": "python -m pytest -q",
+     "source_dir": "target_repos/orders_service"},
+    {"project": "billing-service", "github_repo": "BHUPESHDABAS/sentry-to-pr-billing-service",
+     "default_branch": "main", "language": "python", "test_command": "python -m pytest -q",
+     "source_dir": "target_repos/billing_service"},
+    {"project": "auth-service",    "github_repo": "BHUPESHDABAS/sentry-to-pr-auth-service",
+     "default_branch": "main", "language": "python", "test_command": "python -m pytest -q",
+     "source_dir": "target_repos/auth_service"}
+  ]
+}

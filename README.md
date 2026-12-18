@@ -39,7 +39,16 @@ backend/
       api/routes/  projects, issues, events, mock_admin
     scripts/seed_errors.py
     tests/
-  agent/           LangGraph orchestrator (phase 2+)
+  agent/
+    agent/
+      core/        config (.env aware), database
+      models/      project_repo_map, runs, issue_runs, attempts
+      clients/     sentry_client (real Sentry or mock)
+      repos/       git wrapper, workspace (clone/reset), local bare remotes, code_context (AST)
+      services/    repo_map, issue_context
+      cli.py       init-db · seed-repo-map · inspect
+    config/repo_map.json
+    tests/
 frontend/          React + Vite + TS
   src/api/         typed API client
   src/components/  shared UI
@@ -65,6 +74,8 @@ make backend          # mock Sentry API on :8000 (hot reload)
 make frontend         # UI on :5173 (hot reload)
 
 make seed             # trigger all seeded bugs, post real tracebacks
+make repo-map         # seed project_repo_map (local bare git remotes from target_repos/)
+make inspect ISSUE=13 # repo + stack frames + code context for an issue
 make test             # backend tests + target-repo suites
 ```
 
@@ -117,7 +128,7 @@ checks that each fix stops the exception and keeps the repo's existing suite gre
 | # | Phase | Exit check | Status |
 |---|---|---|---|
 | 1 | Mock Sentry API + Postgres + seeder + 3 target repos (15 bugs) + UI | `curl` issues endpoint shows real traces for all 15 | ✅ |
-| 2 | Sentry client, project→repo map, repo clone, stack-frame code context | Given an issue, prints repo + stack frames | |
+| 2 | Sentry client, project→repo map, repo clone, stack-frame code context | Given an issue, prints repo + stack frames | ✅ buggy function is the first context chunk for 15/15 |
 | 3 | Docker sandbox runner | Known-good patch passes, known-bad fails | |
 | 4 | Nodes: locate, write_test, confirm_test_fails | Valid failing test for ≥ 80% of bugs | |
 | 5 | Nodes: fix, verify + LangGraph wiring + retry edge | End-to-end on one bug locally | |
@@ -127,5 +138,13 @@ checks that each fix stops the exception and keeps the repo's existing suite gre
 | 9 | Agent dashboard + Langfuse tracing | Demo-able in 2 minutes | |
 | 10 | Evaluation run | Results table filled with measured numbers | |
 
-RAG is out of scope. Code context comes directly from the files and functions
-named in the stack trace.
+## Code context (no RAG)
+
+RAG is out of scope. For each in-app frame (innermost first), `code_context.py`
+parses the checked-out file with `ast` and takes:
+- the enclosing function or method, found by line number, or by name if the line moved;
+- the module header (imports and top-level constants, which bugs often depend on);
+- the module's existing test file, so generated tests follow project conventions.
+
+On the 15 seeded bugs, the first chunk is the buggy function every time (15/15).
+`tests/test_live_context_coverage.py` checks this against the running mock.
